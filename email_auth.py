@@ -48,7 +48,12 @@ def mail(email,code):
     smtp.ehlo();smtp.starttls(context=context);smtp.ehlo();smtp.login(username,os.environ['SMTP_PASSWORD']);refused=smtp.send_message(msg,from_addr=username,to_addrs=[email])
   if refused:raise AuthError('邮件服务器未接受验证码，请稍后再试',503)
  except AuthError:raise
- except Exception:raise AuthError('验证码发送失败，请稍后重试',503)
+ except smtplib.SMTPResponseException as exc:
+  print(json.dumps({'mailError':type(exc).__name__,'code':exc.smtp_code,'detail':(exc.smtp_error.decode('utf-8','replace') if isinstance(exc.smtp_error,bytes) else str(exc.smtp_error))[:200]},ensure_ascii=False),flush=True)
+  raise AuthError('验证码发送失败，请稍后重试',503)
+ except Exception as exc:
+  print(json.dumps({'mailError':type(exc).__name__,'detail':str(exc)[:200]},ensure_ascii=False),flush=True)
+  raise AuthError('验证码发送失败，请稍后重试',503)
 
 def send_code(email,ip):
  import personal as p
