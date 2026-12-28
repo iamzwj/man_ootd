@@ -24,15 +24,16 @@ for filename, remote in [('vision.onnx', 'onnx/vision_model_quantized.onnx'),
         urllib.request.urlretrieve(base + remote, target)
 
 tok = Tokenizer.from_file(str(root / 'tokenizer.json'))
-tok.enable_truncation(max_length=77)
-tok.enable_padding(length=77, pad_id=49407, pad_token='<|endoftext|>')
 encoded = tok.encode_batch(PROMPTS)
+MAX_LEN, PAD_ID = 77, 49407
+input_ids = [list(e.ids[:MAX_LEN]) + [PAD_ID] * max(0, MAX_LEN - len(e.ids)) for e in encoded]
+attention_mask = [list(e.attention_mask[:MAX_LEN]) + [0] * max(0, MAX_LEN - len(e.attention_mask)) for e in encoded]
 options = ort.SessionOptions()
 options.intra_op_num_threads = 2
 session = ort.InferenceSession(str(root / 'text.onnx'), sess_options=options,
                                providers=['CPUExecutionProvider'])
-values = {'input_ids': np.array([e.ids for e in encoded], dtype=np.int64),
-          'attention_mask': np.array([e.attention_mask for e in encoded], dtype=np.int64)}
+values = {'input_ids': np.array(input_ids, dtype=np.int64),
+          'attention_mask': np.array(attention_mask, dtype=np.int64)}
 inputs = {i.name: values[i.name] for i in session.get_inputs()}
 vectors = session.run(['text_embeds'], inputs)[0]
 vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
