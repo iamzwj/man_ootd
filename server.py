@@ -541,6 +541,7 @@ def catalog_rows(category):
  try:seed=json.loads((Path(__file__).resolve().parent/'photo-catalog.json').read_text())
  except (OSError,ValueError):seed=[]
  with LOCK:rows=list({p['id']:p for p in seed+list(LIVE_CATALOG.values()) if approved_photo(p)}.values())
+ rows.sort(key=lambda p:str(p.get('collectedAt') or ''),reverse=True)
  return [p for p in rows if category=='全部' or p['category']==category]
 
 

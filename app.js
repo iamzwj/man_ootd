@@ -4,12 +4,12 @@ const $=s=>document.querySelector(s);const storage={get(k,f){try{return JSON.par
 const channel='photo',category='全部';
 let items=[],queue=[],shown=0,savedOnly=false,busy=false,viewIndex=-1,epoch=0,emptyPages=0,hasMore=true,columns=[],heights=[],requestController;
 
-const streamCache=new Map(Object.entries(storage.get('ootd-stream-cache-domestic-lifestyle-v8',{})));let activeStream=null,autoLoadEnabled=true,retryAt=0,nextAutoAt=0;
-function cacheCurrent(){if(!activeStream||(!items.length&&!emptyPages))return;streamCache.set(activeStream,{items:items.slice(),emptyPages,hasMore,status:$('#feedStatus').textContent});const recent=[...streamCache.entries()].slice(-16).map(([k,v])=>[k,{...v,items:v.items.slice(-120)}]);storage.set('ootd-stream-cache-domestic-lifestyle-v8',Object.fromEntries(recent));}
+const streamCache=new Map(Object.entries(storage.get('ootd-stream-cache-fresh-v9',{})));let activeStream=null,autoLoadEnabled=true,retryAt=0,nextAutoAt=0;
+function cacheCurrent(){if(!activeStream||(!items.length&&!emptyPages))return;streamCache.set(activeStream,{items:items.slice(),emptyPages,hasMore,status:$('#feedStatus').textContent});const recent=[...streamCache.entries()].slice(-16).map(([k,v])=>[k,{...v,items:v.items.slice(-120)}]);storage.set('ootd-stream-cache-fresh-v9',Object.fromEntries(recent));}
 
-let savedMap=new Map(storage.get('ootd-saved-items',[]).filter(p=>!['Pexels','Wikimedia Commons'].includes(p.source)).map(p=>[p.id,p]));const saved=new Set(savedMap.keys()),hidden=new Set(storage.get('ootd-hidden',[])),seen=new Set(storage.get('ootd-seen',[])),failed=new Set();let cursorMap=storage.get('ootd-cursors-domestic-lifestyle-v8',{}),toastTimer;
+let savedMap=new Map(storage.get('ootd-saved-items',[]).filter(p=>!['Pexels','Wikimedia Commons'].includes(p.source)).map(p=>[p.id,p]));const saved=new Set(savedMap.keys()),hidden=new Set(storage.get('ootd-hidden',[])),seen=new Set(storage.get('ootd-seen',[])),failed=new Set();let cursorMap=storage.get('ootd-cursors-fresh-v9',{}),toastTimer;
 function toast(t){$('#toast').textContent=t;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),2500)}
-function key(){return channel+':'+category+':all'}function persist(){storage.set('ootd-cursors-domestic-lifestyle-v8',cursorMap);storage.set('ootd-seen',[...seen].slice(-6000))}
+function key(){return channel+':'+category+':all'}function persist(){storage.set('ootd-cursors-fresh-v9',cursorMap);storage.set('ootd-seen',[...seen].slice(-6000))}
 const observer=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){seen.add(e.target.dataset.id);observer.unobserve(e.target)}persist()},{threshold:.4});
 const columnCount=()=>innerWidth<=600?2:innerWidth<=900?3:innerWidth<=1200?4:innerWidth>=1800?6:5;
 function initColumns(){const n=columnCount();$('#grid').replaceChildren();columns=Array.from({length:n},()=>{let c=document.createElement('div');c.className='masonry-column';$('#grid').append(c);return c});heights=Array(n).fill(0);$('#grid').style.setProperty('--columns',n)}
