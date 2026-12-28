@@ -193,10 +193,11 @@ def remote_image(url):
  except UserError:raise
  except Exception:raise UserError('参考图或生成结果暂时无法下载，请重试')
 
+IMAGE_SIZE=os.getenv('OOTD_IMAGE_SIZE','1K').strip() or '1K'
 def submit_image(prompt,images,size,model=None):
  active_model=model or IMAGE_MODEL
  if _is_nano_banana(active_model):
-  r=api('/v1/draw/nano-banana',{'model':active_model,'prompt':prompt,'urls':images,'aspectRatio':_aspect_ratio(size),'imageSize':'2K','webHook':'-1','shutProgress':False})
+  r=api('/v1/draw/nano-banana',{'model':active_model,'prompt':prompt,'urls':images,'aspectRatio':_aspect_ratio(size),'imageSize':IMAGE_SIZE,'webHook':'-1','shutProgress':False})
  else:
   r=api('/v1/api/generate',{'model':active_model,'prompt':prompt,'images':images,'aspectRatio':size,'quality':'high','replyType':'async'})
  nested=r.get('data') or r.get('result') or r
