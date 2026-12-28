@@ -20,7 +20,7 @@ jobs:
       - name: Prepare trusted checksum and text vectors
         run: |
           python3 -m venv /tmp/vision-env
-          /tmp/vision-env/bin/pip -q install onnxruntime numpy Pillow tokenizers
+          /tmp/vision-env/bin/pip -q install onnxruntime numpy Pillow 'tokenizers<1'
           /tmp/vision-env/bin/python deploy/prepare_vision.py /tmp/vision-model
           sha256sum /tmp/vision-model/vision.onnx
       - name: Configure SSH

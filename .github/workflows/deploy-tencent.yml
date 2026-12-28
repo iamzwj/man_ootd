@@ -27,7 +27,7 @@ jobs:
       - name: Prepare visual screening model
         run: |
           python3 -m venv /tmp/ootd-build-venv
-          /tmp/ootd-build-venv/bin/pip -q install onnxruntime numpy Pillow tokenizers
+          /tmp/ootd-build-venv/bin/pip -q install onnxruntime numpy Pillow 'tokenizers<1'
           /tmp/ootd-build-venv/bin/python deploy/prepare_vision.py /tmp/ootd-vision-model
           tar -czf /tmp/ootd-vision.tar.gz -C /tmp/ootd-vision-model vision.onnx prompts.npy
       - name: Validate live feed website
