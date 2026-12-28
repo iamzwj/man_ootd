@@ -102,7 +102,7 @@ jobs:
               sudo python3 -m venv /opt/ootd-venv
             }
           fi
-          sudo /opt/ootd-venv/bin/pip -q install --disable-pip-version-check onnxruntime numpy Pillow
+          sudo /opt/ootd-venv/bin/pip -q install --no-cache-dir --disable-pip-version-check onnxruntime numpy Pillow
           sudo install -m 644 "$release/deploy/ootd-feed.service" /etc/systemd/system/ootd-feed.service
           sudo python3 "$release/deploy/configure_proxy.py"
           sudo nginx -t
@@ -122,15 +122,28 @@ jobs:
             exit 1
           fi
           curl --fail --silent --show-error --resolve ootd.17design.fun:443:127.0.0.1 https://ootd.17design.fun/api/health
-          sudo python3 - <<'PY'
+          current=$(readlink -f /var/www/ootd/public)
+          sudo python3 - "$current" "$previous" <<'PY'
           from pathlib import Path
-          import shutil
-          base=Path('/var/www/ootd/releases')
-          for release in base.iterdir():
-              images=release/'images'
-              if images.is_dir() and not images.is_symlink():shutil.rmtree(images)
+          import shutil, sys
+          keep={Path(p).resolve() for p in sys.argv[1:] if p}
+          base=Path('/var/www/ootd/releases').resolve()
+          if base.is_dir():
+              for entry in base.iterdir():
+                  resolved=entry.resolve()
+                  if entry.is_dir() and not entry.is_symlink() and entry.name.startswith('run-') and resolved.parent==base and resolved not in keep:
+                      shutil.rmtree(entry)
+                  elif entry.is_dir() and not entry.is_symlink():
+                      images=entry/'images'
+                      if images.is_dir() and not images.is_symlink():
+                          shutil.rmtree(images)
           PY
           rm -f "$archive" "/home/ubuntu/man_ootd/vision-$run_id.tar.gz"
+          find /home/ubuntu/man_ootd -maxdepth 1 \( -name '[0-9]*-[0-9]*.tar.gz' -o -name 'vision-[0-9]*.tar.gz' -o -name 'prompts-[0-9]*.npy' \) -delete
+          if [ -s /var/lib/ootd/vision/vision.onnx ] && [ -s /var/lib/ootd/vision/prompts.npy ]; then
+            rm -f /home/ubuntu/man_ootd/vision-model.tar.gz
+          fi
+          df -h /home/ubuntu/man_ootd /var/www/ootd /var/lib
           REMOTE
       - name: Verify public live feed and existing D-Gen health
         run: |

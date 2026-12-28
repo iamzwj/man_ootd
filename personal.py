@@ -1,7 +1,7 @@
 """Private appearance libraries and durable GRsai photography jobs."""
 from contextlib import contextmanager
 from datetime import datetime,timedelta,timezone
-import base64, concurrent.futures, hashlib, io, json, os, secrets, sqlite3, threading, time
+import base64, concurrent.futures, hashlib, io, json, os, secrets, sqlite3, ssl, threading, time
 from pathlib import Path
 from http.cookies import SimpleCookie
 from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
@@ -13,7 +13,7 @@ import email_auth
 IMAGE_MODEL='gpt-image-2'
 REASON_MODEL='gpt-5.6-terra'
 ROOT=Path(os.getenv('OOTD_PERSONAL_PATH',str(Path.home()/'.local/share/ootd-personal')))
-WORKERS=concurrent.futures.ThreadPoolExecutor(max_workers=3)
+WORKERS=concurrent.futures.ThreadPoolExecutor(max_workers=8)
 ACTIVE=set(); GUARD=threading.RLock()
 TERMINAL={'succeeded','failed','partial','uncertain'}
 Image.MAX_IMAGE_PIXELS=35_000_000
@@ -21,12 +21,24 @@ Image.MAX_IMAGE_PIXELS=35_000_000
 class UserError(Exception):pass
 class UnknownSubmission(UserError):pass
 
+_INIT_DBS=set(); _INIT_LOCK=threading.Lock()
+_SSL_CONTEXT=ssl.create_default_context()
+
 @contextmanager
 def db():
- ROOT.mkdir(parents=True,exist_ok=True,mode=0o700)
- c=sqlite3.connect(ROOT/'personal.sqlite',timeout=20);c.row_factory=sqlite3.Row
- c.execute('PRAGMA journal_mode=WAL')
- c.executescript('''CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,owner TEXT,path TEXT,created REAL);
+ db_path=ROOT/'personal.sqlite'
+ key=str(db_path)
+ needs_init=key not in _INIT_DBS or not db_path.exists()
+ if needs_init:
+  with _INIT_LOCK:
+   if key not in _INIT_DBS or not db_path.exists():
+    ROOT.mkdir(parents=True,exist_ok=True,mode=0o700)
+    needs_init=True
+   else:needs_init=False
+ c=sqlite3.connect(db_path,timeout=20);c.row_factory=sqlite3.Row
+ if needs_init:
+  c.execute('PRAGMA journal_mode=WAL')
+  c.executescript('''CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,owner TEXT,path TEXT,created REAL);
  CREATE TABLE IF NOT EXISTS profiles(owner TEXT PRIMARY KEY,data TEXT);
  CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,request_key TEXT,data TEXT,created REAL,UNIQUE(owner,request_key));
  CREATE TABLE IF NOT EXISTS image_credits(id TEXT PRIMARY KEY,owner TEXT,day TEXT,job TEXT,slot TEXT,state TEXT);
@@ -37,6 +49,7 @@ def db():
  CREATE TABLE IF NOT EXISTS auth_codes(email TEXT PRIMARY KEY,digest TEXT,expires REAL,attempts INTEGER,sent REAL);
  CREATE TABLE IF NOT EXISTS auth_mail_log(email TEXT,ip TEXT,created REAL);
  CREATE TABLE IF NOT EXISTS auth_attempts(ip TEXT,created REAL);''')
+  with _INIT_LOCK:_INIT_DBS.add(key)
  try:
   with c:yield c
  finally:c.close()
@@ -136,7 +149,7 @@ def api(path,body=None):
  if not key:raise UserError('生图服务尚未配置，请稍后再试')
  req=Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
  try:
-  with urlopen(req,timeout=125 if '/chat/' in path else 45) as r:result=json.loads(r.read(8_000_000))
+  with urlopen(req,timeout=125 if '/chat/' in path else 45,context=_SSL_CONTEXT) as r:result=json.loads(r.read(8_000_000))
  except HTTPError as e:
   try:
    d=json.loads(e.read(4000));error=d.get('error',{});msg=error.get('message','') if isinstance(error,dict) else str(error)
@@ -312,7 +325,10 @@ def execute(jid):
        s['accessoriesChecked']=True
       s['asset']=store_asset(j['owner'],data);s['phase']='done';s['status']='succeeded';s.pop('error',None)
      elif state in {'failed','error','cancelled','canceled'}:s['status']='failed';s['providerFailed']=True;s['error']='GRsai 生成失败，请重试'
-     else:s['progress']=d.get('progress',0)
+     else:
+      progress=d.get('progress',0)
+      if s.get('progress')==progress:continue
+      s['progress']=progress
      save_job(j)
     except UserError as e:s['lastError']=str(e);save_job(j)
     except Exception:s['lastError']='查询进度连接中断，正在重试';save_job(j)
@@ -367,7 +383,8 @@ def create_job(owner,q,catalog):
   if kind in {'profile','view'} and any(j['status'] not in TERMINAL and j['kind'] in {'profile','face','view'} for j in history):raise UserError('请等待当前形象生成完成')
   required=4 if kind=='profile' else 2 if kind=='same' else 1
   if kind=='view' and q.get('view') not in {'front','side','back','face'}:raise UserError('视图无效')
-  if credit_balance(owner)['remaining']<required:raise UserError('积分不足：本次需要 %d 积分，今日剩余 %d 积分'%(required,credit_balance(owner)['remaining']))
+  balance=credit_balance(owner)
+  if balance['remaining']<required:raise UserError('积分不足：本次需要 %d 积分，今日剩余 %d 积分'%(required,balance['remaining']))
   ref=None
   if kind=='same':
    if not p.get('summary') or len(p.get('views',{}))<4:raise UserError('请先完成形象库整理，再生成个人照片')
@@ -468,6 +485,13 @@ def public_jobs(owner):
   if visible['slots'] or j['status'] not in TERMINAL:result.append(visible)
  return result
 
+def _collect_asset_urls(value,urls):
+ if isinstance(value,str) and value.startswith('/api/personal/assets/'):urls.add(value)
+ elif isinstance(value,dict):
+  for v in value.values():_collect_asset_urls(v,urls)
+ elif isinstance(value,list):
+  for v in value:_collect_asset_urls(v,urls)
+
 def delete_works(owner,items):
  if not isinstance(items,list) or not 1<=len(items)<=500:raise UserError('请选择 1 至 500 张作品')
  with GUARD:
@@ -484,7 +508,7 @@ def delete_works(owner,items):
   # Keep completed-slot tombstones and the credit ledger so retries cannot regenerate deleted results.
   for j,s in targets.values():s['deleted']=True
   visible=[{**j,'slots':[s for s in j['slots'] if not s.get('deleted')]} for j in history.values()]
-  references=json.dumps([read_profile(owner),visible],ensure_ascii=False)
+  references=set();_collect_asset_urls([read_profile(owner),visible],references)
   paths=[]
   with db() as c:
    c.execute('BEGIN IMMEDIATE')

@@ -36,6 +36,8 @@ PROMPTS = [
 ROOT = Path(os.environ.get('OOTD_VISION_ROOT', '/var/lib/ootd/vision'))
 _session = None
 _vectors = None
+_mean = None
+_std = None
 _lock = threading.Lock()
 _cache = OrderedDict()
 _metadata = {}
@@ -46,7 +48,7 @@ def ready():
 
 
 def load():
-    global _session, _vectors
+    global _session, _vectors, _mean, _std
     if _session is not None:
         return
     import numpy as np
@@ -57,6 +59,8 @@ def load():
     _session = ort.InferenceSession(str(ROOT / 'vision.onnx'), sess_options=options,
                                    providers=['CPUExecutionProvider'])
     _vectors = np.load(ROOT / 'prompts.npy', allow_pickle=False)
+    _mean = np.array([.48145466, .4578275, .40821073], dtype=np.float32)
+    _std = np.array([.26862954, .26130258, .27577711], dtype=np.float32)
 
 
 def inspect_bytes(body):
@@ -73,10 +77,10 @@ def inspect_bytes(body):
         left, top = (img.width - 224) // 2, (img.height - 224) // 2
         img = img.crop((left, top, left + 224, top + 224))
         pixels = np.asarray(img, dtype=np.float32) / 255
-    pixels = (pixels - np.array([.48145466, .4578275, .40821073], dtype=np.float32)) / np.array([.26862954, .26130258, .27577711], dtype=np.float32)
-    pixels = np.transpose(pixels, (2, 0, 1))[None].astype(np.float32)
     with _lock:
         load()
+        pixels = (pixels - _mean) / _std
+        pixels = np.transpose(pixels, (2, 0, 1))[None].astype(np.float32)
         embedding = _session.run(['image_embeds'], {'pixel_values': pixels})[0][0]
     embedding /= np.linalg.norm(embedding)
     scores = _vectors @ embedding
@@ -97,6 +101,8 @@ def accept(url, read):
         accepted, margin, label, fingerprint, width, height = inspect_bytes(read(url))
         with _lock:
             _metadata[url] = {"fingerprint": fingerprint, "width": width, "height": height}
+            while len(_metadata) > 2500:
+                _metadata.pop(next(iter(_metadata)), None)
         print(json.dumps({'visual': accepted, 'margin': margin, 'label': label}), flush=True)
     except Exception as exc:
         print('visual screening unavailable: ' + type(exc).__name__, flush=True)
@@ -104,7 +110,8 @@ def accept(url, read):
     with _lock:
         _cache[url] = accepted
         while len(_cache) > 2500:
-            _cache.popitem(last=False)
+            evicted, _ = _cache.popitem(last=False)
+            _metadata.pop(evicted, None)
     return accepted
 
 

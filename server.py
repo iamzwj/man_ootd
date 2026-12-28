@@ -598,7 +598,7 @@ def discover(channel,category,cursor,exclude=None):
   for p in batch:
    if approved_photo(p):result[p['id']]=p
  # Include newly completed catalog entries from other searches, in stable page order.
- catalog=catalog_rows(category)
+ if done:catalog=catalog_rows(category)
  if exclude is None:
   for p in catalog[cursor*24:(cursor+1)*24]:result[p['id']]=p
  rows=([p for p in catalog if p['id'] not in exclude][:24] if exclude is not None else list(result.values()))
@@ -626,7 +626,7 @@ class Handler(BaseHTTPRequestHandler):
   if u.path!='/api/discover':
    name='index.html' if u.path=='/' else u.path.lstrip('/')
    if name not in {'index.html','app.js','style.css','feed-utils.js','sw.js','personal.js'}:return self.send(404,{'error':'not_found'})
-   body=(Path(__file__).resolve().parent/name).read_bytes();self.send_response(200);self.send_header('Content-Type',mimetypes.guess_type(name)[0] or 'application/octet-stream');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
+   body=(Path(__file__).resolve().parent/name).read_bytes();self.send_response(200);self.send_header('Content-Type',mimetypes.guess_type(name)[0] or 'application/octet-stream');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
   q=parse_qs(u.query);channel=q.get('channel',['photo'])[0];category=q.get('category',['全部'])[0]
   try:cursor=int(q.get('cursor',['0'])[0])
   except ValueError:return self.send(400,{'error':'invalid_cursor'})
