@@ -61,6 +61,29 @@ function renderGenerationProgress(){
  const error=$('#generationError');
  error.textContent=generationError;
  error.hidden=!generationError;
+ renderGenerationCard(progress,done,total);
+}
+function renderGenerationCard(progress,done,total){
+ const card=$('#generationCard');if(!card)return;
+ const title=$('#generationCardTitle'),desc=$('#generationCardDesc'),view=$('#generationCardView'),close=$('#generationCardClose');
+ let stateClass='',head='',sub='',showView=false,showClose=false;
+ if(generationChecking){
+  stateClass='is-active';head='正在准备生成…';sub='正在确认账户与积分，请稍候';
+ }else if(total){
+  stateClass='is-active';head='生成中（'+done+'/'+total+'）';sub='可继续浏览灵感，完成后会提醒你';showView=true;
+ }else if(generationError){
+  stateClass='is-error';head='生成未开始';sub=generationError;showClose=true;
+ }else if(progress&&!progress.pending){
+  if(progress.status==='succeeded'){stateClass='is-done';head='已生成 '+progress.success+' 张作品';sub='点击查看刚生成的照片';showView=true;showClose=true}
+  else if(progress.status==='partial'){stateClass='is-warn';head='部分完成（'+progress.success+'/'+progress.total+'）';sub='成功图片已保留，失败积分已自动退回';showView=true;showClose=true}
+  else if(progress.status==='uncertain'){stateClass='is-warn';head='提交状态待确认';sub='已冻结积分避免重复扣费，请稍后在作品页查看';showView=true;showClose=true}
+  else{stateClass='is-error';head='本次生成未完成';sub='相关积分已自动退回，可重新尝试';showClose=true}
+ }
+ card.hidden=!head;
+ if(!head)return;
+ card.className='generation-card '+stateClass;
+ title.textContent=head;desc.textContent=sub;
+ view.hidden=!showView;close.hidden=!showClose;
 }
 let selectingWorks=false,deletingWorks=false,selectedWorks=new Set();
 const workKey=(j,s)=>JSON.stringify([j.id,s.key]);
@@ -156,13 +179,17 @@ function renderWorks(){
  const outputJobs=state.jobs.filter(j=>['same','random'].includes(j.kind));
  const orderedJobs=outputJobs.slice().sort((a,b)=>(b.workPosition??b.created)-(a.workPosition??a.created));
  const pendingJobs=orderedJobs.filter(j=>j.workOrigin&&hasActiveSlots(j));
+ const freshPending=orderedJobs.filter(j=>!j.workOrigin&&hasActiveSlots(j));
  const replacements=new Map(pendingJobs.filter(j=>j.replacement).map(j=>[JSON.stringify([j.replacement.id,j.replacement.slot]),j]));
  const cards=[];
  const placed=new Set();
- const addPending=job=>{
-  cards.push({job,pending:true});
+ const addPending=(job,slot=null)=>{
+  cards.push({job,slot,pending:true});
   placed.add(job.id);
  };
+ for(const job of freshPending){
+  for(const slot of job.slots.filter(s=>activeSlot(job,s)))addPending(job,slot);
+ }
  for(const job of orderedJobs){
   for(const slot of job.slots.filter(s=>s.asset)){
    const key=workKey(job,slot);
@@ -174,17 +201,20 @@ function renderWorks(){
   }
  }
  for(const job of pendingJobs)if(!placed.has(job.id))addPending(job);
- const available=new Set(cards.filter(c=>c.slot).map(c=>workKey(c.job,c.slot)));
+ const available=new Set(cards.filter(c=>c.slot&&!c.pending).map(c=>workKey(c.job,c.slot)));
  selectedWorks=new Set([...selectedWorks].filter(key=>available.has(key)));
  if(!state.authenticated||!available.size){selectingWorks=false;selectedWorks.clear()}
- const key=JSON.stringify([state.authenticated,state.user?.email,selectingWorks,cards.map(({job,slot})=>[job.id,slot?.key,slot?.asset])]);
+ const key=JSON.stringify([state.authenticated,state.user?.email,selectingWorks,cards.map(({job,slot,pending})=>[job.id,slot?.key,slot?.asset,pending?slot?.phase||slot?.status:null])]);
  if(key===worksRenderKey){renderWorkSelection();return}
  worksRenderKey=key;
  list.replaceChildren();let count=0;
  for(const {job:j,slot:s,pending} of cards){
   const card=node('article',null,'work-result');
   if(pending){
-   card.append(node('div','生成中','work-placeholder'));
+   const text=s?.phase==='checking_accessories'?'核对配饰中…':s?.progress?('生成中 '+s.progress+'%'):'生成中…';
+   const box=node('div',null,'work-placeholder');
+   box.append(node('span',null,'work-placeholder-dot'),node('strong',text),node('small',s?.label||'请稍候'));
+   card.append(box);
    list.append(card);
    continue;
   }
@@ -292,7 +322,10 @@ export function initPersonal(){
  selection.append(count,remove);$('#worksJobs').before(selection);
  select.onclick=()=>{if(deletingWorks)return;selectingWorks=!selectingWorks;selectedWorks.clear();renderWorks()};
  const dialog=node('dialog',null,'personal-dialog');dialog.id='personalDialog';dialog.innerHTML=`<div class="personal-heading"><div id="personalTabs" role="tablist" aria-label="个人照片"><button id="profileTab" role="tab" aria-selected="true">我的形象</button><button id="historyTab" role="tab" aria-selected="false">生成记录 <span id="jobsBadge"></span></button></div><button id="closePersonal" aria-label="关闭">×</button></div><p id="personalMessage" class="personal-error" role="status" hidden></p><section id="loginPane"><h2>邮箱验证码登录</h2><p class="personal-muted">登录后保存个人形象，生成属于你的氛围照片。</p><form id="emailLoginForm"><label for="loginEmail">邮箱</label><input id="loginEmail" type="email" name="email" autocomplete="email" maxlength="254" placeholder="输入你的邮箱" required><label for="loginCode">验证码</label><div class="email-code-row"><input id="loginCode" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码" required><button id="sendEmailCode" type="button" class="secondary">获取验证码</button></div><button id="verifyEmail" type="submit" class="primary">登录</button></form><p class="personal-muted login-note">首次验证自动创建账户。验证码 10 分钟有效。</p></section><div id="accountBar" class="account-bar" hidden><span id="accountEmail"></span><span id="accountCredits" title="每日北京时间 0 点恢复至 10 积分"></span><button id="logoutEmail" type="button">退出登录</button></div><p id="creditRule" class="personal-muted credit-rule"></p><section id="profilePane"><div class="upload-heading"><h2>个人形象库</h2><span id="uploadCount">0/12</span></div><p class="personal-muted">上传你本人的清晰照片。选择一张清晰的本人正面原照作为面部参考。其他角度、全身照和配饰实物照也可一起上传。</p><label class="identity-upload">＋ 添加照片<input id="identityUpload" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><div id="identityPhotos" class="identity-photos"></div><p id="profileSummary"></p><p id="accessories" class="personal-muted"></p><div id="schemeChooser" class="scheme-chooser"></div><div id="identityViews" class="identity-views"></div><p id="viewNote" class="personal-muted" hidden></p><div class="identity-actions"><button id="profileBuild" class="primary">整理形象库</button><button id="continueSame" class="secondary" hidden>用这张参考做同款</button><button id="deleteIdentity" class="personal-delete">删除我的全部照片与记录</button></div><p class="personal-privacy">原片和结果私密保存在你的邮箱账户下，其他设备登录同一邮箱即可访问。照片会发送到 GRsai 用于分析和生成。整理形象库生成 4 张参考；做同款每次生成 2 张。请勿将验证码或账户交给他人。</p></section><section id="historyPane" hidden><div id="personalJobs"></div></section><p id="personalService" class="personal-service"></p>`;document.body.append(dialog);
- const preview=node('dialog',null,'personal-preview');preview.id='personalPreview';preview.setAttribute('aria-label','生成图片预览');preview.innerHTML='<button id="closePersonalPreview" aria-label="关闭图片预览" autofocus>×</button><p id="personalPreviewStatus" role="status"></p><img id="personalPreviewImage" alt="">';document.body.append(preview);$('#closePersonalPreview').onclick=()=>preview.close();preview.addEventListener('click',e=>{if(e.target===preview)preview.close()});preview.addEventListener('close',()=>{
+ const preview=node('dialog',null,'personal-preview');preview.id='personalPreview';preview.setAttribute('aria-label','生成图片预览');preview.innerHTML='<button id="closePersonalPreview" aria-label="关闭图片预览" autofocus>×</button><p id="personalPreviewStatus" role="status"></p><img id="personalPreviewImage" alt="">';document.body.append(preview);
+ const genCard=node('aside',null,'generation-card');genCard.id='generationCard';genCard.hidden=true;genCard.setAttribute('role','status');genCard.setAttribute('aria-live','polite');genCard.innerHTML='<div class="generation-card-dot" aria-hidden="true"></div><div class="generation-card-body"><strong id="generationCardTitle"></strong><span id="generationCardDesc"></span></div><div class="generation-card-actions"><button id="generationCardView" type="button" class="generation-card-view">查看作品</button><button id="generationCardClose" type="button" class="generation-card-close" aria-label="关闭提示">×</button></div>';document.body.append(genCard);
+ $('#generationCardView').onclick=()=>{workProgress.dismiss();generationError='';showWorks();refresh();renderGenerationProgress()};
+ $('#generationCardClose').onclick=()=>{workProgress.dismiss();generationError='';renderGenerationProgress()};$('#closePersonalPreview').onclick=()=>preview.close();preview.addEventListener('click',e=>{if(e.target===preview)preview.close()});preview.addEventListener('close',()=>{
   if(preview.open)return;
   $('#personalPreviewImage').removeAttribute('src');
   if(previewScroll)window.scrollTo(previewScroll);
