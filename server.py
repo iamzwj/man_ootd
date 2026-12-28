@@ -256,7 +256,7 @@ def tuchong(channel,category,cursor):
  return public_cached(('tuchong',channel,category,cursor),fetch)
 
 
-TUCHONG_PORTRAIT_TAGS=('男生写真','男生人像','谁说图虫没有男生写真','你拍过的男生')
+TUCHONG_PORTRAIT_TAGS=('男生写真','男生人像','谁说图虫没有男生写真','你拍过的男生','男生胶片','男模','日系男生','男生街拍','男生咖啡馆','黑白男像')
 
 
 def tuchong_tag_photos(cursor):
@@ -336,7 +336,7 @@ PHOTO_QUERIES = {
  **TOPICS['photo']}
 REVIEW_POLICY='domestic-clothed-v6'
 PROVIDERS = ['360 图片', '摄影社区搜索', '堆糖', '图虫', '图虫公开标签', 'ELLEMEN公开作品']
-DOMESTIC_DOMAINS=('douyin.com','xiaohongshu.com','weibo.com','weibo.cn','zcool.com.cn','tuchong.com','poco.cn','mipai.com.cn','duitang.com','ellemen.com','ellemen.com.cn','hearst.com.cn','gq.com.cn','vogue.com.cn','bazaarchina.com','sohu.com','sina.com.cn','sina.cn','baidu.com','163.com','qq.com')
+DOMESTIC_DOMAINS=('douyin.com','xiaohongshu.com','weibo.com','weibo.cn','zcool.com.cn','tuchong.com','poco.cn','mipai.com.cn','duitang.com','lofter.com','huaban.com','douban.com','zhihu.com','ellemen.com','ellemen.com.cn','hearst.com.cn','gq.com.cn','vogue.com.cn','bazaarchina.com','sohu.com','sina.com.cn','sina.cn','baidu.com','163.com','qq.com')
 def domestic_source(url):
  try:
   host=(urlparse(url).hostname or '').lower()
@@ -385,7 +385,7 @@ def parse_bing(text,category):
  for raw in re.findall(r'\bm="([^"]+)"',text):
   try:d=json.loads(html.unescape(raw))
   except (ValueError,TypeError):continue
-  if not MALE.search(str(d.get('t') or d.get('desc') or '')):continue
+  if not visual_filter.ready() and not MALE.search(str(d.get('t') or d.get('desc') or '')):continue
   item=photography_item(d.get('murl',''),d.get('purl',''),d.get('t') or d.get('desc') or '',category,'必应图片',d.get('ow'),d.get('oh'))
   if item:rows[item['id']]=item
  return list(rows.values())
@@ -406,7 +406,7 @@ def parse_so(data,category):
   try:w,h=int(row.get('width') or 0),int(row.get('height') or 0)
   except (TypeError,ValueError):continue
   caption=html.unescape(re.sub('<[^>]+>',' ',row.get('title') or ''))
-  if not MALE.search(caption):continue
+  if not visual_filter.ready() and not MALE.search(caption):continue
   image=row.get('img') or ''
   item=photography_item(image,page,caption,category,'360图片',w,h)
   if item:
@@ -418,7 +418,7 @@ def so_photos(category,cursor):
  cats=list(SO_QUERIES) if category=='全部' else [category];cat=cats[cursor%len(cats)]
  cycle=cursor//len(cats);terms=SO_QUERIES[cat];query=terms[cycle%len(terms)];page=cycle//len(terms)
  def fetch():
-  data=json.loads(read_public('https://image.so.com/j?'+urlencode({'q':'国内 男生 氛围感 摄影 穿衣 '+query,'sn':page*30,'pn':30},quote_via=quote)))
+  data=json.loads(read_public('https://image.so.com/j?'+urlencode({'q':'男生 摄影 '+query,'sn':page*30,'pn':30},quote_via=quote)))
   return screen_photography(parse_so(data,cat))
  return public_cached(('360-domestic-v6',cat,query,page),fetch)
 

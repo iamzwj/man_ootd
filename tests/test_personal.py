@@ -93,7 +93,11 @@ class PersonalTests(unittest.TestCase):
  def test_remove_keeps_submitted_task_reference_snapshot(self):
   j=self.make();result=p.remove_photo(self.owner,self.photo);self.assertEqual(result['photos'],[]);self.assertEqual(p.load_job(j['id'])['photos'],[self.photo]);self.assertTrue(p.asset(self.owner,self.photo))
  def test_model_ids_and_protocol(self):
-  with patch.object(p,'api',return_value={'data':{'id':'123'}}) as api:self.assertEqual(p.submit_image('prompt',['data:image/jpeg;base64,abc'],'864x1152'),'123')
+  with patch.object(p,'IMAGE_MODEL','nano-banana-3'),patch.object(p,'api',return_value={'data':{'id':'nb-123'}}) as api:
+   self.assertEqual(p.submit_image('prompt',['data:image/jpeg;base64,abc'],'864x1152'),'nb-123')
+  self.assertEqual(api.call_args.args[0],'/v1/draw/nano-banana');self.assertEqual(api.call_args.args[1]['model'],'nano-banana-3');self.assertEqual(api.call_args.args[1]['aspectRatio'],'3:4');self.assertEqual(api.call_args.args[1]['urls'],['data:image/jpeg;base64,abc'])
+  with patch.object(p,'IMAGE_MODEL','gpt-image-2'),patch.object(p,'api',return_value={'data':{'id':'123'}}) as api:
+   self.assertEqual(p.submit_image('prompt',['data:image/jpeg;base64,abc'],'864x1152'),'123')
   self.assertEqual(api.call_args.args[0],'/v1/api/generate');self.assertEqual(api.call_args.args[1]['model'],'gpt-image-2');self.assertEqual(api.call_args.args[1]['replyType'],'async')
 
  def test_queue_wait_does_not_consume_generation_timeout(self):

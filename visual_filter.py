@@ -7,10 +7,14 @@ from collections import OrderedDict
 from pathlib import Path
 
 PROMPTS = [
-    'a cinematic photograph of a handsome adult Chinese man wearing a shirt and jacket, atmospheric lighting',
-    'a stylish portrait photograph of a handsome adult Asian man fully dressed in clothing in natural light',
-    'a moody film photograph of a handsome adult Chinese man wearing a sweater',
-    'an elegant portrait of a handsome adult Asian man wearing a suit with refined lighting',
+    'a cinematic photograph of an adult Chinese man wearing a shirt and jacket, atmospheric lighting',
+    'a stylish portrait photograph of an adult Asian man fully dressed in clothing in natural light',
+    'a moody film photograph of an adult Chinese man wearing a sweater',
+    'an elegant portrait of an adult Asian man wearing a suit with refined lighting',
+    'a candid lifestyle photograph of an adult Asian man dressed casually in a cafe or bookstore',
+    'a street photography portrait of a young adult man walking in the city wearing casual clothes',
+    'a black and white portrait photograph of an adult man wearing everyday clothing',
+    'an atmospheric outdoor photograph of a clothed adult man in a park, beach, or rooftop',
     'a nude naked person with exposed genitals',
     'a shirtless bare chested man with exposed torso and abs',
     'a man wearing only underwear or swimwear',
@@ -21,8 +25,6 @@ PROMPTS = [
     'an anime drawing of a girl, cartoon illustration',
     'a drawing, painting, comic, or digital illustration of a person',
     'a 3D rendered game character, a doll or a virtual person',
-    'an ordinary passport ID portrait with flat lighting and a stiff expression',
-    'a casual tourist snapshot of a pedestrian with an awkward pose and flat lighting',
     'a product photograph of clothing without a person, flat lay or mannequin',
     'a collage of multiple outfits and products, a fashion infographic',
     'a landscape photograph without a person',
@@ -31,8 +33,8 @@ PROMPTS = [
     'an artistic photograph of a woman in a park or garden',
     'a photograph of a couple, a man and a woman together',
     'a photograph of food, a meal, or a restaurant table',
-    'a screenshot with text or a fashion magazine cover',
 ]
+POSITIVE_COUNT = 8
 ROOT = Path(os.environ.get('OOTD_VISION_ROOT', '/var/lib/ootd/vision'))
 _session = None
 _vectors = None
@@ -84,10 +86,10 @@ def inspect_bytes(body):
         embedding = _session.run(['image_embeds'], {'pixel_values': pixels})[0][0]
     embedding /= np.linalg.norm(embedding)
     scores = _vectors @ embedding
-    male = float(max(scores[:4]))
-    other = float(max(scores[4:]))
+    male = float(max(scores[:POSITIVE_COUNT]))
+    other = float(max(scores[POSITIVE_COUNT:]))
     # Positive margin rather than blindly accepting the top label.
-    return male >= .22 and male - other >= .012, round(male - other, 4), PROMPTS[int(np.argmax(scores))], fingerprint, w, h
+    return male >= .20 and male - other >= .005, round(male - other, 4), PROMPTS[int(np.argmax(scores))], fingerprint, w, h
 
 
 def accept(url, read):

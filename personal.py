@@ -10,8 +10,14 @@ from urllib.parse import urlparse, quote
 from PIL import Image, ImageOps
 import email_auth
 
-IMAGE_MODEL='gpt-image-2'
-REASON_MODEL='gpt-5.6-terra'
+IMAGE_MODEL=os.getenv('OOTD_IMAGE_MODEL','nano-banana-3').strip() or 'nano-banana-3'
+REASON_MODEL=os.getenv('OOTD_REASON_MODEL','gpt-5.6-terra').strip() or 'gpt-5.6-terra'
+
+def _is_nano_banana(model):
+ return isinstance(model,str) and model.lower().startswith('nano-banana')
+
+def _aspect_ratio(size):
+ return {'1024x1024':'1:1','1024x1536':'2:3','864x1152':'3:4','1152x864':'4:3'}.get(size,'3:4')
 ROOT=Path(os.getenv('OOTD_PERSONAL_PATH',str(Path.home()/'.local/share/ootd-personal')))
 WORKERS=concurrent.futures.ThreadPoolExecutor(max_workers=8)
 ACTIVE=set(); GUARD=threading.RLock()
@@ -159,7 +165,7 @@ def api(path,body=None):
  if not isinstance(result,dict):raise UserError('GRsai 返回格式无效')
  nested=result.get('data') or result.get('result') or result
  state=str(nested.get('status',result.get('status',''))).lower() if isinstance(nested,dict) else ''
- if result.get('error') and not (path.startswith('/v1/api/result') and state in {'failed','error','cancelled','canceled'}):raise UserError('GRsai 未完成请求，请稍后重试')
+ if result.get('error') and not (path.startswith(('/v1/api/result','/v1/draw/result')) and state in {'failed','error','cancelled','canceled'}):raise UserError('GRsai 未完成请求，请稍后重试')
  return result
 
 def reason(prompt,images):
@@ -187,8 +193,12 @@ def remote_image(url):
  except UserError:raise
  except Exception:raise UserError('参考图或生成结果暂时无法下载，请重试')
 
-def submit_image(prompt,images,size):
- r=api('/v1/api/generate',{'model':IMAGE_MODEL,'prompt':prompt,'images':images,'aspectRatio':size,'quality':'high','replyType':'async'})
+def submit_image(prompt,images,size,model=None):
+ active_model=model or IMAGE_MODEL
+ if _is_nano_banana(active_model):
+  r=api('/v1/draw/nano-banana',{'model':active_model,'prompt':prompt,'urls':images,'aspectRatio':_aspect_ratio(size),'imageSize':'2K','webHook':'-1','shutProgress':False})
+ else:
+  r=api('/v1/api/generate',{'model':active_model,'prompt':prompt,'images':images,'aspectRatio':size,'quality':'high','replyType':'async'})
  nested=r.get('data') or r.get('result') or r
  pid=nested.get('id') or r.get('id')
  if not pid:raise UnknownSubmission('GRsai 未返回任务编号；为避免重复计费，未自动重复提交')
@@ -204,7 +214,7 @@ def generated_url(r):
 
 FACE_FRAMING='这是一张面部特写，EXTREME CLOSE-UP HEADSHOT，不是全身照、半身照或证件全身照。镜头只取完整头部、少量颈部与肩膀上缘；头顶到下巴占画面高度约70%至85%，脸部占画面宽度至少50%。人物正面直视镜头，清晰呈现眼睛、鼻子、嘴唇、皮肤细节。完整保留头发、耳朵和下巴，头顶留白不超过8%。画面下缘在锁骨附近截止，不得出现胸腹、腰、手、裤子、腿或鞋。背景只留少量干净浅灰区域。禁止远景、全身、宽松取景和大面积背景。'
 
-NATURAL_CAPTURE='保持真实正面原照的眼睛大小与间距、眉形、鼻梁鼻翼、唇形、脸宽、下颌轮廓和年龄感，不重新设计长相。只调整照片成像方式：像普通相机在现场拍出的自然照片，沿用参考场景的机位、构图、明暗关系、衣着与姿态。保留本人自然肤色及皮肤微小明暗过渡，柔和收敛高光和锐化，不拉高皮肤局部对比，不做美颜磨皮。保持面部细节适度清晰，避免每一处边缘都同样锐利；衣物和背景仍有真实细节。降低HDR和人像精修感，但不添加可见颗粒、模糊、噪点或任何五官改动。'
+NATURAL_CAPTURE='保持选定方案中的自然五官、肤色与年龄感，沿用参考场景的机位、构图、明暗关系、衣着与姿态。成像像普通手机或胶片相机在现场随手抓拍的真实生活照：自然环境光与轻微暗部层次，保留真实皮肤纹理和衣物自然褶皱，景深克制、人物自然融入环境，色彩柔和真实，整体松弛耐看。'
 
 IDENTITY_VIEW_ORDER=('front','side','back','face')
 SCHEME_METHOD='scheme-four-v1'
@@ -293,7 +303,9 @@ def execute(jid):
     views={'front':'正面站立，脸和身体正对相机。FULL LENGTH HEAD TO TOE, including both shoes. 相机退远，完整头顶到双脚，头顶和鞋底上下各留白至少10%，人物占画面高度不超过80%，绝不能裁成半身或截断腿脚。','side':'严格90度侧面站立，头和身体同向侧对相机，不要四分之三角度。FULL LENGTH HEAD TO TOE, including both shoes. 完整头顶到双脚，头顶和鞋底上下各留白至少10%，人物占画面高度不超过80%，绝不裁切腿脚。','back':'严格180度背面站立，后脑和背部正对相机，不回头。FULL LENGTH HEAD TO TOE, including both shoes. 完整头顶到双脚，头顶和鞋底上下各留白至少10%，人物占画面高度不超过80%。','face':'正脸面部特写，头部正对相机，清晰呈现五官，保留完整发型和下巴，穿同一件白色圆领T恤。'}
     direction=('。视角：'+views[s['key']]+'。缺失角度只能作为 AI 补全参考，不声称是真实记录。') if j['kind'] in {'profile','face','view'} else ('。这是独立的第%d张作品，保持同一场景风格，使用略有区别的自然动作和取景。'%(int(s['key']) if s['key'].isdigit() else i+1))
     prompt,size=portrait_input(j,s) if j['kind'] in {'profile','face','view'} else (j['prompt'],j['size'])
-    s['providerId']=submit_image(prompt+(direction if s['key']!='face' else ''),images,size);s['status']='running';save_job(j)
+    slot_model=j.get('imageModel','gpt-image-2')
+    s['imageModel']=slot_model
+    s['providerId']=submit_image(prompt+(direction if s['key']!='face' else ''),images,size,model=slot_model);s['status']='running';save_job(j)
    except UnknownSubmission as e:s['status']='uncertain';s['error']=str(e);save_job(j)
    except UserError as e:s['status']='failed';s['error']=str(e);save_job(j)
    except Exception:s['status']='uncertain';s['error']='提交连接中断，结果状态未知，未自动重复提交';save_job(j)
@@ -303,7 +315,9 @@ def execute(jid):
    if not pending:break
    for s in pending:
     try:
-     r=api('/v1/api/result?id='+quote(s['providerId']));d=r.get('data') or r.get('result') or r;state=str(d.get('status',r.get('status',''))).lower()
+     slot_model=s.get('imageModel',j.get('imageModel','gpt-image-2'))
+     r=api('/v1/draw/result',{'id':s['providerId']}) if _is_nano_banana(slot_model) else api('/v1/api/result?id='+quote(s['providerId']))
+     d=r.get('data') or r.get('result') or r;state=str(d.get('status',r.get('status',''))).lower()
      if state in {'succeeded','completed','success'}:
       s['providerCompleted']=True
       url=generated_url(r)
@@ -391,7 +405,7 @@ def create_job(owner,q,catalog):
    if 'schemeId' in q and q['schemeId']!=p.get('selectedScheme'):raise UserError('形象方案已变更，请确认所选方案后重新生成')
    ref=next((r for r in catalog if r['id']==q.get('referenceId')),None)
    if ref is None:raise UserError('当前照片参考已过期，请刷新后重试')
-  jid=secrets.token_hex(16);j={'id':jid,'owner':owner,'requestKey':key,'kind':kind,'revision':p.get('revision'),'photos':p['photos'][:],'accessoryPolicy':p.get('accessoryPolicy',{}), 'status':'queued','stage':'排队中','created':time.time(),'slots':[],'size':'864x1152'}
+  jid=secrets.token_hex(16);j={'id':jid,'owner':owner,'requestKey':key,'kind':kind,'imageModel':IMAGE_MODEL,'revision':p.get('revision'),'photos':p['photos'][:],'accessoryPolicy':p.get('accessoryPolicy',{}), 'status':'queued','stage':'排队中','created':time.time(),'slots':[],'size':'864x1152'}
   if kind=='regenerate':
    source_id=q.get('sourceJob')
    source=load_job(source_id) if isinstance(source_id,str) else None
