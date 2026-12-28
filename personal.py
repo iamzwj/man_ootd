@@ -11,7 +11,7 @@ from PIL import Image, ImageOps
 import email_auth
 
 IMAGE_MODEL=os.getenv('OOTD_IMAGE_MODEL','nano-banana-3').strip() or 'nano-banana-3'
-REASON_MODEL=os.getenv('OOTD_REASON_MODEL','gpt-5.6-terra').strip() or 'gpt-5.6-terra'
+REASON_MODEL=os.getenv('OOTD_REASON_MODEL','gemini-3.5-flash').strip() or 'gemini-3.5-flash'
 
 def _is_nano_banana(model):
  return isinstance(model,str) and model.lower().startswith('nano-banana')

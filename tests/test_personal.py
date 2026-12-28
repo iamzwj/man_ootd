@@ -49,7 +49,7 @@ class PersonalTests(unittest.TestCase):
  def test_reasoning_uses_verified_model_and_effort(self):
   with patch.object(p,'api',return_value={'choices':[{'message':{'content':'{"description":"短发","accessories":[]}'}}]}) as api:
    self.assertEqual(p.reason('分析',['data:image/jpeg;base64,abc'])['accessories'],[])
-  self.assertEqual(api.call_args.args[1]['model'],'gpt-5.6-terra');self.assertEqual(api.call_args.args[1]['reasoning_effort'],'low')
+  self.assertEqual(api.call_args.args[1]['model'],'gemini-3.5-flash');self.assertEqual(api.call_args.args[1]['reasoning_effort'],'low')
  def test_complete_profile_persists_four_distinct_views(self):
   j=self.make()
   with patch.object(p,'reason',return_value={'description':'短发成年男性','accessories':[],'missingViews':['背面']}) as reason,patch.object(p,'submit_image',side_effect=['a','b','c','d']),patch.object(p,'api',return_value={'status':'succeeded','results':[{'url':'https://example.com/result.jpg'}]}),patch.object(p,'remote_image',return_value=self.img),patch.object(p,'face_is_closeup',return_value=True):p.execute(j['id'])
