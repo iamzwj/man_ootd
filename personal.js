@@ -46,7 +46,8 @@ function createWorkProgress(){
  };
 }
 const workProgress=createWorkProgress();
-let generationChecking=false,generationSubmitting=0,generationError='',progressOwner=null;
+let generationChecking=0,generationSubmitting=0,generationError='',progressOwner=null;
+const submittingRefs=new Set();
 function renderGenerationProgress(){
  const owner=state.authenticated?(state.user?.email||'current-account'):null;
  if(owner!==progressOwner){workProgress.reset();if(progressOwner!==null)generationError='';progressOwner=owner}
@@ -67,10 +68,10 @@ function renderGenerationCard(progress,done,total){
  const card=$('#generationCard');if(!card)return;
  const title=$('#generationCardTitle'),desc=$('#generationCardDesc'),view=$('#generationCardView'),close=$('#generationCardClose');
  let stateClass='',head='',sub='',showView=false,showClose=false;
- if(generationChecking){
+ if(generationChecking&&!total){
   stateClass='is-active';head='正在准备生成…';sub='正在确认账户与积分，请稍候';
  }else if(total){
-  stateClass='is-active';head='生成中（'+done+'/'+total+'）';sub='可继续浏览灵感，完成后会提醒你';showView=true;
+  stateClass='is-active';head='生成中（'+done+'/'+total+'）';sub=generationSubmitting?'正在提交任务，可继续浏览':'可继续浏览灵感，完成后会提醒你';showView=true;
  }else if(generationError){
   stateClass='is-error';head='生成未开始';sub=generationError;showClose=true;
  }else if(progress&&!progress.pending){
@@ -272,15 +273,23 @@ async function action(fn){if(busy)return;busy=true;message('');render();try{awai
 async function compressed(file){if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('请选择 JPG、PNG 或 WebP 照片');if(file.size>12_000_000)throw Error('单张照片不能超过 12 MB');const bmp=await createImageBitmap(file,{imageOrientation:'from-image'});if(Math.min(bmp.width,bmp.height)<160){bmp.close();throw Error('照片短边至少需要 160 像素')}const ratio=Math.min(1,1600/Math.max(bmp.width,bmp.height));const canvas=document.createElement('canvas');canvas.width=Math.round(bmp.width*ratio);canvas.height=Math.round(bmp.height*ratio);canvas.getContext('2d').drawImage(bmp,0,0,canvas.width,canvas.height);bmp.close();return canvas.toDataURL('image/jpeg',.9)}
 async function generate(reference,source=null){
  const required=source?1:2;
- if(generationChecking||generationSubmitting)return;
+ const refKey=source?JSON.stringify([source.sourceJob,source.slot,source.replace]):('same:'+reference?.id);
+ if(submittingRefs.has(refKey)){
+  generationError='';renderGenerationProgress();
+  const title=$('#generationCardTitle'),desc=$('#generationCardDesc');
+  if(title&&desc){title.textContent='这张照片正在提交中';desc.textContent='请稍候，马上开始生成'}
+  return;
+ }
  const personalDialog=$('#personalDialog');
  const showStatus=text=>{if(personalDialog.open)message(text)};
  if(busy){
   generationError='正在保存形象设置，请稍候再试。';
   showStatus(generationError);renderGenerationProgress();return;
  }
+ submittingRefs.add(refKey);
+ let submitted=false;
  generationError='';
- generationChecking=true;
+ generationChecking++;
  showStatus('正在确认登录、形象和积分…');
  renderGenerationProgress();
  try{
@@ -295,8 +304,8 @@ async function generate(reference,source=null){
   }
   const remaining=state.credits?.remaining??0;
   if(remaining<required)throw Error('积分不足：本次需要 '+required+' 积分，今日剩余 '+remaining+' 积分。');
-  generationChecking=false;
-  generationSubmitting=required;
+  generationChecking=Math.max(0,generationChecking-1);
+  generationSubmitting+=required;submitted=true;
   showStatus('正在提交生成任务…');renderGenerationProgress();
   const requestKey=crypto.randomUUID();
   const payload=source?{kind:'regenerate',requestKey,...source}:
@@ -310,7 +319,10 @@ async function generate(reference,source=null){
  }catch(error){
   generationError=error.message;showStatus(generationError);
  }finally{
-  generationChecking=false;generationSubmitting=0;renderGenerationProgress();
+  submittingRefs.delete(refKey);
+  if(submitted)generationSubmitting=Math.max(0,generationSubmitting-required);
+  else generationChecking=Math.max(0,generationChecking-1);
+  renderGenerationProgress();
  }
 }
 export function initPersonal(){

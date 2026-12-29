@@ -386,6 +386,14 @@ def create_job(owner,q,catalog):
  if kind not in {'profile','view','same','regenerate'}:raise UserError('任务类型无效')
  key=q.get('requestKey','')
  if not isinstance(key,str) or not 12<=len(key)<=100:raise UserError('请求编号无效，请重新点击')
+ pre_ref_bytes=None
+ if kind=='same':
+  with db() as c:old=c.execute('SELECT data FROM jobs WHERE owner=? AND request_key=?',(owner,key)).fetchone()
+  if old:return json.loads(old[0])
+  p0=read_profile(owner)
+  if p0.get('summary') and len(p0.get('views',{}))>=4 and credit_balance(owner)['remaining']>=2:
+   pre_ref=next((r for r in catalog if r['id']==q.get('referenceId')),None)
+   if pre_ref is not None:pre_ref_bytes=remote_image(pre_ref['image'])
  with GUARD:
   with db() as c:old=c.execute('SELECT data FROM jobs WHERE owner=? AND request_key=?',(owner,key)).fetchone()
   if old:return json.loads(old[0])
@@ -446,7 +454,7 @@ def create_job(owner,q,catalog):
    j['identityMethod']=SCHEME_METHOD
    j['accessories']=accessory_rules(j,j['identitySummary'].get('accessories',[]))
    j['photos']=[j['identityViews'][k] for k in IDENTITY_VIEW_ORDER]
-   j['referenceAsset']=store_asset(owner,remote_image(ref['image']));j['reference']={'id':ref['id'],'title':ref['title'],'asset':j['referenceAsset']}
+   j['referenceAsset']=store_asset(owner,pre_ref_bytes if pre_ref_bytes is not None else remote_image(ref['image']));j['reference']={'id':ref['id'],'title':ref['title'],'asset':j['referenceAsset']}
    if ref.get('width',0)>ref.get('height',1):j['size']='1152x864'
    j['slots']=[{'key':str(i),'label':'照片 '+str(i),'status':'queued'} for i in (1,2)]
   with db() as c:
